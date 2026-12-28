@@ -1,77 +1,92 @@
 # LLM Inference Engine from Scratch
 
-A lightweight GPT-2 inference engine implemented from scratch using PyTorch, designed to explore how language models generate text and how inference can be optimized through KV caching and batched decoding.
+A lightweight LLM inference engine built with PyTorch, implementing the GPT-2 transformer forward pass, autoregressive text generation, KV caching, static batching, and token streaming from scratch using pretrained GPT-2 weights.
 
-The project is implemented entirely in a Kaggle notebook, using pretrained GPT-2 weights without relying on Hugging Face's built-in generation pipeline.
+The project explores how language models generate text internally and how inference optimizations improve throughput and reduce generation latency, without relying on Hugging Face's high-level `generate()` API in the custom engine.
 
-## Kaggle Notebook
+## Notebook
 
-[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/code/rutuja052025/llm-inference-engine)
+[View the project notebook](llm-inference-engine-from-scratch.ipynb)
+
+[Companion Kaggle notebook (Rutuja)](https://www.kaggle.com/code/rutuja052025/llm-inference-engine)
 
 ## Features
 
-- Custom GPT-2 transformer architecture with causal multi-head self-attention.
-- Pretrained weight loading and numerical comparison against Hugging Face GPT-2.
-- Autoregressive token generation with greedy, temperature, top-k and top-p sampling.
-- KV cache for efficient incremental decoding.
-- Static batch inference with variable-length prompts and attention masking.
-- Inference benchmarking for latency, throughput and cache memory.
-- Interactive text completion and token-by-token streaming.
+- Custom GPT-2 decoder architecture with causal self-attention.
+- Pretrained GPT-2 Small weights and Hugging Face tokenization.
+- Manual autoregressive generation with greedy and configurable sampling (temperature, top-k, top-p).
+- KV caching to reuse previously computed attention keys and values.
+- Static batching with left padding, attention masks, and position IDs.
+- Token-by-token streaming and end-of-sequence handling.
+- Correctness checks against Hugging Face's reference implementation.
+- Performance benchmarking for throughput, time to first token, latency, and GPU memory.
 
-## Architecture
+## How It Works
 
 ```mermaid
-flowchart TD
-    A[Input Prompt] --> B[GPT-2 Tokenizer]
-    B --> C[Token and Position Embeddings]
-    C --> D[Transformer Decoder Blocks]
-    D --> E[Language Model Head]
-    E --> F[Token Sampling]
-    F --> G[Generated Token]
-    G --> H{Stop?}
-    H -->|No| I[KV Cache and Incremental Decoding]
-    I --> D
-    H -->|Yes| J[Text Output]
+flowchart LR
+    A[Input prompt] --> B[Tokenizer]
+    B --> C[GPT-2 decoder]
+    C --> D[Next-token logits]
+    D --> E[Sampling]
+    E --> F[Generated token]
+    F -->|Next decode step with KV cache| C
+    F --> G[Decoded text]
 ```
 
-<!-- Add your text-generation screenshot here: ![Text Generation](assets/img1.png) -->
+The engine uses a **prefill** stage to process the input prompt, followed by a **decode** stage that generates one token at a time. KV caching avoids repeatedly computing attention keys and values for earlier tokens, making sequential generation more efficient.
 
-## Inference Optimization
+## Text Generation & Streaming
 
-The engine supports two decoding modes:
+The notebook supports both full text completion and incremental token streaming, with configurable generation length and sampling parameters.
 
-- **Without KV cache:** Recomputes the transformer representations for the entire sequence at each generation step.
-- **With KV cache:** Reuses previously computed keys and values, processing only the newest token during incremental decoding.
+![Text completion and token streaming](assets/img1.webp)
 
-The notebook compares time to first token, total generation latency, tokens per second and KV cache memory under controlled inference settings.
+## Performance Benchmarks
 
-<!-- Add your benchmark screenshot here: ![Benchmark Results](assets/img2.png) -->
+The custom engine was benchmarked against its own uncached implementation and Hugging Face's eager execution with caching.
 
-## Correctness Testing
+![Inference throughput, TTFT and generation latency comparison](assets/img2.webp)
 
-The notebook includes checks for pretrained logit parity, causal masking, cached versus uncached decoding, left-padded batch generation and EOS handling.
+**Benchmark configuration:** NVIDIA Tesla T4 (CUDA), FP32 precision, batch size 1, prompt length 57 tokens, 32 generated tokens.
 
-<!-- Add your test results here: ![Correctness Tests](assets/img3.png) -->
+| Metric | Custom (No Cache) | Custom (KV Cache) | HF (Eager + Cache) |
+| --- | ---: | ---: | ---: |
+| Throughput (tokens/s) | 97.582 | **124.030** | 98.551 |
+| Time to first token (ms) | 9.541 | **9.354** | 11.753 |
+| Total generation latency (s) | 0.328 | **0.258** | 0.325 |
+| Peak CUDA memory (MiB) | 519.284 | **506.504** | 518.436 |
 
-## Tech Stack
+![Detailed benchmark results and greedy-token comparison](assets/img3.webp)
 
-- Python
-- PyTorch
-- Hugging Face Transformers (tokenizer, pretrained checkpoint and reference testing)
-- Pandas and Matplotlib
-- Kaggle Notebooks
+In this benchmark, enabling KV caching improved the custom engine's throughput by approximately **27.1%** and reduced generation latency by **21.3%** compared with its uncached implementation. The custom engine's greedy-generated tokens also matched the Hugging Face reference in the displayed check.
 
-## Run on Kaggle
+Results are specific to this notebook benchmark and may vary with hardware, prompt length, batch size, and implementation.
 
-1. Open the Kaggle notebook using the link above.
-2. Enable a GPU accelerator if available.
-3. Run the notebook cells sequentially to load the pretrained GPT-2 weights, execute inference and run the benchmarks.
-4. Modify the prompt and sampling parameters to experiment with text generation.
+## Model & Tech Stack
 
-## Limitations
+| Component | Technology |
+| --- | --- |
+| Model | GPT-2 Small (124M parameters, 12 layers, 12 attention heads) |
+| Framework | Python, PyTorch |
+| Tokenizer & weights | Hugging Face Transformers |
+| Accelerator | CUDA |
+| Analysis & visualization | Pandas, Matplotlib |
+| Environment | Jupyter Notebook |
 
-The implementation targets GPT-2 Small (124M parameters) and uses static batching and a concatenated KV cache. It is an educational inference runtime, not a production-grade serving engine or an instruction-tuned chatbot.
+## Running the Notebook
 
----
+1. Open [the notebook](llm-inference-engine-from-scratch.ipynb) in Kaggle or Google Colab.
+2. Enable a GPU accelerator and internet access for downloading the pretrained checkpoint.
+3. Run the cells sequentially to initialize the model, validate the engine, benchmark inference, and generate text.
+4. Modify the prompt, maximum new tokens, temperature, top-k, and top-p to experiment with generation.
 
-Developed by **Rutuja**.
+## Limitations & Future Improvements
+
+- GPT-2 is a base text-completion model, not an instruction-tuned chatbot; its responses may be repetitive or inaccurate.
+- The current implementation focuses on static batching and FP32 inference.
+- Future improvements include continuous batching, paged KV caching, mixed precision, and quantized inference.
+
+## Repository Maintainer
+
+[Sahil Mane](https://github.com/sahilmane69)
